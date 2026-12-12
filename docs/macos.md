@@ -183,8 +183,12 @@ Desktop. Re-run `./install.sh macos` after OneDrive finishes syncing.
 
 | Power | `pmset` |
 |---|---|
-| AC | `sleep 0`, `displaysleep 10`: never idle-sleeps, display off after 10 min |
+| AC | `sleep 0`, `displaysleep 0`: never idle-sleeps, display stays on (so the screen never locks) |
 | Battery | `sleep 5`, `displaysleep 3`: display off after 3 min, sleep after 5 min idle (skipped on Macs without a battery) |
+
+The screen saver is off (`-currentHost com.apple.screensaver idleTime 0`). It has a single
+timer for AC and battery, so on AC it would start, and lock the screen, even though `pmset`
+keeps the display on. On battery the display turns off first anyway.
 
 Needs sudo: from a terminal it prompts, otherwise it prints the `sudo pmset …` commands
 to run by hand. `powermode` (High Power) is left alone, so a machine that uses it keeps it.

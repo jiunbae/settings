@@ -93,12 +93,20 @@ readonly MACOS_TRACKPAD_DEFAULTS=(
 # signed in and synced); until then macOS keeps its default (Desktop).
 readonly MACOS_SCREENSHOT_DIR="$HOME/Library/CloudStorage/OneDrive-Personal/사진/screenshots"
 
-# pmset is the single source of the sleep timers. AC: never idle-sleep, display
-# off after 10 min. Battery: display off after 3 min, sleep after 5 min.
+# pmset is the single source of the sleep timers. AC: never idle-sleep and never
+# turn the display off (a display that turns off locks the screen). Battery:
+# display off after 3 min, sleep after 5 min.
 readonly MACOS_PMSET_AC_SLEEP=0
-readonly MACOS_PMSET_AC_DISPLAYSLEEP=10
+readonly MACOS_PMSET_AC_DISPLAYSLEEP=0
 readonly MACOS_PMSET_BATTERY_SLEEP=5
 readonly MACOS_PMSET_BATTERY_DISPLAYSLEEP=3
+
+# The screen saver has one timer for AC and battery, so it is off: on AC it would
+# start (and lock) after its idle time even though pmset keeps the display on;
+# on battery pmset turns the display off first.
+readonly MACOS_POWER_DEFAULTS=(
+    "host:com.apple.screensaver|idleTime|int|0"
+)
 
 # The one privileged action of the power policy: PowerDisplayGuard switches
 # lid-closed sleep with these two commands, nothing else.
@@ -463,6 +471,12 @@ install_macos_screenshots() {
 install_macos_power() {
     print_section "Power: sleep on AC and battery"
 
+    if _macos_apply_list "${MACOS_POWER_DEFAULTS[@]}"; then
+        track_installed "Screen saver off"
+    else
+        log_info "Screen saver already off"
+    fi
+
     # AC: never idle-sleep. Battery: sleep after a few minutes. A Mac without a
     # battery has no Battery Power section and only gets the AC value.
     local custom ac ac_display battery battery_display
@@ -504,7 +518,7 @@ install_macos_power() {
         sudo pmset $t
     done
     track_installed "pmset sleep"
-    log_success "Sleep set: AC never (display ${MACOS_PMSET_AC_DISPLAYSLEEP} min), battery ${MACOS_PMSET_BATTERY_SLEEP} min (display ${MACOS_PMSET_BATTERY_DISPLAYSLEEP} min)"
+    log_success "Sleep set: AC never (display never), battery ${MACOS_PMSET_BATTERY_SLEEP} min (display ${MACOS_PMSET_BATTERY_DISPLAYSLEEP} min)"
 }
 
 _macos_guard_sudoers() {
