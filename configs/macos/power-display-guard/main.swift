@@ -5,27 +5,31 @@ import IOKit.ps
 import IOKit.pwr_mgt
 import Darwin
 
-// PowerDisplayGuard — the single owner of this Mac's keep-awake policy.
+// PowerDisplayGuard — enforces this Mac's sleep policy where pmset cannot.
 //
-// On AC, and for 60 seconds after switching to battery, it holds display and
-// idle-system sleep assertions and keeps SleepDisabled = 1 (lid-closed sleep
-// off). After 60 s on battery everything is released. A keep-awake override
-// (override.json, written by BarShelf) extends the hold for up to 12 hours.
+// pmset is the single source of the timers: `pmset -c` keeps the Mac awake on
+// AC, `pmset -b` sets the battery display/sleep minutes. The guard adds only
+// what pmset cannot do:
+//   - lid closed on AC: SleepDisabled = 1 on AC and for 60 s after switching
+//     to battery (the AC supply blips), 0 after that and whenever it exits;
+//   - the same 60 s grace for idle sleep, with assertions held only then;
+//   - a keep-awake override (override.json, written by BarShelf), up to 12 h.
 //
 // On battery (after the grace, with no override) it also enforces the battery
 // timers against agents: coding agents run `caffeinate` while they work, which
 // would keep the Mac awake on battery indefinitely. When the user has been idle
 // for the battery display-sleep time it turns the display off, and for the
-// battery sleep time it puts the Mac to sleep, ignoring `caffeinate` assertions
-// (and powerd's display-is-on one). Any other app's assertion — audio, video,
-// Xcode tests — is still honoured.
+// battery sleep time it puts the Mac to sleep, ignoring `caffeinate` started by
+// an agent (claude, codex, aas) and powerd's display-is-on assertion. A
+// `caffeinate` the person started, and any other app's assertion — audio,
+// video, Xcode tests — is still honoured.
 // Amphetamine and BarShelf never touch SleepDisabled; only this process does.
 //
 // Files (mode 0600) in ~/Library/Application Support/PowerDisplayGuard/:
 //   status.json    written here on change and at least every 5 s
 //   override.json  written by BarShelf (tmp + rename), deleted to cancel
 
-let guardVersion = "3"
+let guardVersion = "4"
 let graceSeconds: TimeInterval = 60
 let overrideCap: TimeInterval = 12 * 3600
 let lidClosedMinBattery = 20
@@ -37,6 +41,7 @@ let sleepRetry: TimeInterval = 60        // between sleep requests that did not 
 struct GracePolicy {
     var wasOnAC = false
     var batterySince: TimeInterval?
+    /// True on AC and during the grace: the window in which the lid keeps the Mac awake.
     mutating func keepAwake(onAC: Bool, now: TimeInterval) -> Bool {
         if onAC {
             wasOnAC = true
@@ -109,13 +114,25 @@ struct Blocker: Codable, Equatable {
     var process: String
     var type: String
     var assertionName: String?
+    var startedByAgent: Bool? = nil   // set for caffeinate: an agent is among its ancestors
 }
 
-/// Assertions that do not count on battery: agents' `caffeinate`, and the one
-/// powerd holds for as long as the display is on.
+/// Ancestor process names (nearest first) that mark a coding agent.
+func isAgentChain(_ names: [String]) -> Bool {
+    names.contains { $0 == "claude" || $0 == "aas" || $0.lowercased().hasPrefix("codex") }
+}
+
+/// Assertions that do not count on battery: an agent's `caffeinate`, and the
+/// one powerd holds for as long as the display is on.
 func ignoredOnBattery(_ b: Blocker) -> Bool {
-    if b.process == "caffeinate" { return true }
+    if b.process == "caffeinate" { return b.startedByAgent == true }
     return b.process == "powerd" && b.assertionName == "Powerd - Prevent sleep while display is on"
+}
+
+/// pmset -c already keeps the Mac awake on AC; the guard's own assertions only
+/// bridge the grace after unplugging and a keep-awake override.
+func holdAssertions(onAC: Bool, inPowerWindow: Bool, overrideActive: Bool) -> Bool {
+    overrideActive || (!onAC && inPowerWindow)
 }
 
 func preventsIdleSleep(_ type: String) -> Bool {
@@ -250,8 +267,16 @@ func selfTest() {
     precondition(phase(onAC: false, powerHold: false, overrideActive: false) == "battery")
     precondition(phase(onAC: false, powerHold: false, overrideActive: true) == "override")
 
-    let caf = Blocker(pid: 1, process: "caffeinate", type: "PreventUserIdleSystemSleep", assertionName: "caffeinate command-line tool")
-    let cafD = Blocker(pid: 2, process: "caffeinate", type: "PreventUserIdleDisplaySleep", assertionName: "caffeinate command-line tool")
+    precondition(holdAssertions(onAC: false, inPowerWindow: true, overrideActive: false))     // grace
+    precondition(!holdAssertions(onAC: true, inPowerWindow: true, overrideActive: false))     // AC: pmset -c
+    precondition(!holdAssertions(onAC: false, inPowerWindow: false, overrideActive: false))   // battery
+    precondition(holdAssertions(onAC: true, inPowerWindow: true, overrideActive: true))       // override
+    precondition(isAgentChain(["claude", "aas", "-zsh", "tmux"]) && isAgentChain(["codex-code-mode-host"]))
+    precondition(!isAgentChain(["-zsh", "Terminal"]) && !isAgentChain([]))
+
+    let caf = Blocker(pid: 1, process: "caffeinate", type: "PreventUserIdleSystemSleep", assertionName: "caffeinate command-line tool", startedByAgent: true)
+    let cafD = Blocker(pid: 2, process: "caffeinate", type: "PreventUserIdleDisplaySleep", assertionName: "caffeinate command-line tool", startedByAgent: true)
+    let mine = Blocker(pid: 5, process: "caffeinate", type: "PreventUserIdleSystemSleep", assertionName: "caffeinate command-line tool", startedByAgent: false)
     let powerd = Blocker(pid: 3, process: "powerd", type: "PreventUserIdleSystemSleep", assertionName: "Powerd - Prevent sleep while display is on")
     let audio = Blocker(pid: 4, process: "coreaudiod", type: "PreventUserIdleDisplaySleep", assertionName: "com.apple.audio.context1.preventuseridledisplaysleep")
     let agents = [caf, cafD, powerd]
@@ -277,13 +302,16 @@ func selfTest() {
     // Audio (or any other app) is honoured: no display off, no sleep.
     var a = BatteryIdlePolicy()
     precondition(a.decide(idle: 9999, awakeFor: 9999, now: 0, displayMinutes: 1, sleepMinutes: 1, displayAsleep: false, blockers: agents + [audio]) == .none)
+    // A caffeinate the person started is honoured too.
+    var m = BatteryIdlePolicy()
+    precondition(m.decide(idle: 9999, awakeFor: 9999, now: 0, displayMinutes: 1, sleepMinutes: 1, displayAsleep: true, blockers: agents + [mine]) == .none)
     // Timers of 0 mean never.
     var z = BatteryIdlePolicy()
     precondition(z.decide(idle: 9999, awakeFor: 9999, now: 0, displayMinutes: 0, sleepMinutes: 0, displayAsleep: false, blockers: []) == .none)
     let t = parseTimers(" Sleep On Power Button 1\n displaysleep         1\n sleep                1 (sleep prevented by caffeinate, powerd)\n disksleep 10\n")!
     precondition(t.display == 1 && t.sleep == 1)
     precondition(parseTimers("nothing") == nil)
-    print("PASS: grace policy, override evaluation (expiry, 12 h cap, future createdAt, low-battery lid), phases, battery idle (display off, sleep past caffeinate, wake cooldown, honoured audio, timers)")
+    print("PASS: grace policy, override evaluation (expiry, 12 h cap, future createdAt, low-battery lid), phases, assertion window, agent detection, battery idle (display off, sleep past agent caffeinate, wake cooldown, honoured audio and own caffeinate, timers)")
 }
 
 func writeSamples(to dir: String) {
@@ -358,6 +386,23 @@ func processName(_ pid: pid_t) -> String {
     return withUnsafeBytes(of: info.kp_proc.p_comm) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
 }
 
+func parentPid(_ pid: pid_t) -> pid_t? {
+    var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride
+    var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+    guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
+    return info.kp_eproc.e_ppid
+}
+
+func ancestorNames(_ pid: pid_t, depth: Int = 8) -> [String] {
+    var names: [String] = [], current = pid
+    for _ in 0..<depth {
+        guard let parent = parentPid(current), parent > 1 else { break }
+        names.append(processName(parent))
+        current = parent
+    }
+    return names
+}
+
 // Other processes' sleep-preventing assertions; read through IOKit, no pmset spawn.
 func blockers() -> [Blocker] {
     var raw: Unmanaged<CFDictionary>?
@@ -371,7 +416,9 @@ func blockers() -> [Blocker] {
             guard let type = a["AssertType"] as? String,
                   type.contains("Prevent") || type.hasPrefix("NoIdle") || type.hasPrefix("NoDisplay") else { continue }
             out.append(Blocker(pid: pidNumber.intValue, process: process.isEmpty ? "pid \(pidNumber)" : process,
-                               type: type, assertionName: a["AssertName"] as? String))
+                               type: type, assertionName: a["AssertName"] as? String,
+                               startedByAgent: process == "caffeinate"
+                                   ? isAgentChain(ancestorNames(pidNumber.int32Value)) : nil))
         }
     }
     return out.sorted { ($0.process, $0.pid, $0.type) < ($1.process, $1.pid, $1.type) }
@@ -491,7 +538,7 @@ func setHolding(_ hold: Bool) {
                                                      "PowerDisplayGuard" as CFString, &id)
             if result == kIOReturnSuccess { assertions.append(id) } else { report("Assertion creation failed: \(result)") }
         }
-        report("Keep-awake held (\(assertions.count) assertions)")
+        report("Keep-awake held (\(assertions.count) assertions: grace or override)")
     } else if !hold && !assertions.isEmpty {
         for id in assertions { IOPMAssertionRelease(id) }
         assertions.removeAll()
@@ -535,7 +582,7 @@ func update() {
         lastOverrideID = ov?.id
     }
     let overrideActive = ovState?.active ?? false
-    let holding = powerHold || overrideActive
+    let holding = holdAssertions(onAC: ac, inPowerWindow: powerHold, overrideActive: overrideActive)
     let wantSD = powerHold || (overrideActive && ovState!.lidClosedEffective)
 
     setHolding(holding)
@@ -543,7 +590,7 @@ func update() {
     lastWantSleepDisabled = wantSD
 
     let others = blockers()
-    let onBatteryIdle = !ac && !holding
+    let onBatteryIdle = !ac && !powerHold && !overrideActive
     if onBatteryIdle { enforceBatteryIdle(uptime: uptime, blockers: others) }
     else { idlePolicy = BatteryIdlePolicy() }
 

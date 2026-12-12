@@ -93,10 +93,16 @@ readonly MACOS_TRACKPAD_DEFAULTS=(
 # signed in and synced); until then macOS keeps its default (Desktop).
 readonly MACOS_SCREENSHOT_DIR="$HOME/Library/CloudStorage/OneDrive-Personal/사진/screenshots"
 
-# pmset values: never idle-sleep on AC; display off and sleep after 1 minute on battery.
+# pmset is the single source of the sleep timers. AC: never idle-sleep, display
+# off after 10 min. Battery: display off after 3 min, sleep after 5 min.
 readonly MACOS_PMSET_AC_SLEEP=0
-readonly MACOS_PMSET_BATTERY_SLEEP=1
-readonly MACOS_PMSET_BATTERY_DISPLAYSLEEP=1
+readonly MACOS_PMSET_AC_DISPLAYSLEEP=10
+readonly MACOS_PMSET_BATTERY_SLEEP=5
+readonly MACOS_PMSET_BATTERY_DISPLAYSLEEP=3
+
+# The one privileged action of the power policy: PowerDisplayGuard switches
+# lid-closed sleep with these two commands, nothing else.
+readonly MACOS_GUARD_SUDOERS="/etc/sudoers.d/power-display-guard"
 
 # PowerDisplayGuard: built from configs/macos/power-display-guard/main.swift.
 readonly MACOS_GUARD_LABEL="dev.jiun.power-display-guard"
@@ -459,14 +465,16 @@ install_macos_power() {
 
     # AC: never idle-sleep. Battery: sleep after a few minutes. A Mac without a
     # battery has no Battery Power section and only gets the AC value.
-    local custom ac battery battery_display
+    local custom ac ac_display battery battery_display
     custom=$(pmset -g custom 2>/dev/null)
     ac=$(awk '/^AC Power:/{s=1;next} /Power:$/{s=0} s && $1=="sleep"{print $2; exit}' <<< "$custom")
+    ac_display=$(awk '/^AC Power:/{s=1;next} /Power:$/{s=0} s && $1=="displaysleep"{print $2; exit}' <<< "$custom")
     battery=$(awk '/^Battery Power:/{s=1;next} /Power:$/{s=0} s && $1=="sleep"{print $2; exit}' <<< "$custom")
     battery_display=$(awk '/^Battery Power:/{s=1;next} /Power:$/{s=0} s && $1=="displaysleep"{print $2; exit}' <<< "$custom")
 
     local -a todo=()
     [[ "$ac" == "$MACOS_PMSET_AC_SLEEP" ]] || todo+=("-c sleep $MACOS_PMSET_AC_SLEEP")
+    [[ "$ac_display" == "$MACOS_PMSET_AC_DISPLAYSLEEP" ]] || todo+=("-c displaysleep $MACOS_PMSET_AC_DISPLAYSLEEP")
     if grep -q '^Battery Power:' <<< "$custom"; then
         [[ "$battery" == "$MACOS_PMSET_BATTERY_SLEEP" ]] || todo+=("-b sleep $MACOS_PMSET_BATTERY_SLEEP")
         [[ "$battery_display" == "$MACOS_PMSET_BATTERY_DISPLAYSLEEP" ]] \
@@ -496,7 +504,43 @@ install_macos_power() {
         sudo pmset $t
     done
     track_installed "pmset sleep"
-    log_success "Sleep set: AC never, battery ${MACOS_PMSET_BATTERY_SLEEP} min (display ${MACOS_PMSET_BATTERY_DISPLAYSLEEP} min)"
+    log_success "Sleep set: AC never (display ${MACOS_PMSET_AC_DISPLAYSLEEP} min), battery ${MACOS_PMSET_BATTERY_SLEEP} min (display ${MACOS_PMSET_BATTERY_DISPLAYSLEEP} min)"
+}
+
+_macos_guard_sudoers() {
+    printf '# Managed by the settings repo (modules/macos.sh). PowerDisplayGuard switches\n'
+    printf '# lid-closed sleep on AC; these two commands are all it may run as root.\n'
+    printf '%s ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1\n' "$(id -un)"
+}
+
+# Installs the guard's sudoers rule (validated with visudo before it is moved
+# into place). Without sudo it prints the commands instead.
+install_macos_guard_sudoers() {
+    local want
+    want=$(_macos_guard_sudoers)
+    if [[ "$(cat "$MACOS_GUARD_SUDOERS" 2>/dev/null)" == "$want" ]]; then
+        return 0
+    fi
+    if [[ "$DRY_RUN" == "true" ]]; then
+        log_info "[DRY-RUN] Would install $MACOS_GUARD_SUDOERS"
+        return 0
+    fi
+    local tmp
+    tmp=$(mktemp)
+    printf '%s\n' "$want" > "$tmp"
+    if ! /usr/sbin/visudo -cf "$tmp" >/dev/null; then
+        rm -f "$tmp"
+        log_error "Generated sudoers rule failed visudo; not installed"
+        return 1
+    fi
+    if [[ "$NO_SUDO" == "true" ]] || { ! sudo -n true 2>/dev/null && { [[ ! -t 0 ]] || ! validate_sudo; }; }; then
+        log_warn "Lid-closed sleep needs a sudoers rule — run manually:"
+        log_warn "  sudo install -m 0440 -o root -g wheel '$tmp' $MACOS_GUARD_SUDOERS"
+        return 0
+    fi
+    sudo install -m 0440 -o root -g wheel "$tmp" "$MACOS_GUARD_SUDOERS"
+    rm -f "$tmp"
+    log_success "Installed $MACOS_GUARD_SUDOERS"
 }
 
 _macos_guard_plist() {
@@ -521,7 +565,7 @@ PLIST
 
 # Laptops only: the guard is about AC vs battery and the lid.
 install_macos_power_guard() {
-    print_section "PowerDisplayGuard (keep awake on AC, 60 s grace, lid-closed sleep)"
+    print_section "PowerDisplayGuard (lid closed on AC, 60 s grace, battery sleep past agents)"
 
     if ! pmset -g custom 2>/dev/null | grep -q '^Battery Power:'; then
         log_info "No battery: PowerDisplayGuard not needed"
@@ -547,17 +591,16 @@ install_macos_power_guard() {
     [[ "$plist_now" == "$(_macos_guard_plist)" ]] || plist=true
     launchctl print "$domain/$MACOS_GUARD_LABEL" >/dev/null 2>&1 || loaded=false
 
-    # SleepDisabled is switched through the passwordless rule Amphetamine's
-    # Power Protect installs; without it the lid half of the policy is a no-op.
+    # SleepDisabled is switched through this repo's own passwordless rule.
+    install_macos_guard_sudoers || true
     if ! sudo -n -l /usr/bin/pmset -a disablesleep 0 >/dev/null 2>&1; then
-        log_warn "No passwordless 'pmset -a disablesleep 0/1' sudoers rule: lid-closed sleep will not be managed"
+        log_warn "No passwordless 'pmset -a disablesleep 0/1' rule: lid-closed sleep will not be managed"
     fi
 
-    # A second writer of SleepDisabled undoes the 60 s grace on every AC blip.
-    if defaults read com.if.Amphetamine >/dev/null 2>&1 &&
-        { [[ "$(defaults read com.if.Amphetamine 'Allow Closed-Display Sleep' 2>/dev/null)" != "1" ]] ||
-          defaults read com.if.Amphetamine 'Trigger Data' 2>/dev/null | grep -q 'AllowSysSleepOnClsdDisp = 0'; }; then
-        log_warn "Amphetamine still manages closed-display sleep: turn on 'Allow system sleep when display is closed' (global and triggers)"
+    # The guard is the only keep-awake owner; another one fights over SleepDisabled.
+    if [[ -d /Applications/Amphetamine.app || -e /etc/sudoers.d/amphetamine_PowerProtect ]]; then
+        log_warn "Amphetamine is redundant with PowerDisplayGuard — remove it:"
+        log_warn "  osascript -e 'quit app \"Amphetamine\"'; sudo rm -rf /Applications/Amphetamine.app /etc/sudoers.d/amphetamine_PowerProtect"
     fi
 
     if [[ "$build" == false && "$plist" == false && "$loaded" == true ]]; then
