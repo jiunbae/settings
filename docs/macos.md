@@ -197,10 +197,18 @@ second at a time. A small LaunchAgent, built from
 |---|---|---|
 | On AC | held awake | stays awake (`1`) |
 | Battery, first 60 s after AC | held awake | stays awake (`1`) |
-| Battery after 60 s | normal battery timers | sleeps (`0`) |
+| Battery after 60 s | battery timers, enforced past agents' `caffeinate` | sleeps (`0`) |
 | Keep-awake override | held awake until it ends (12 h cap) | awake only if the override asks and battery > 20 % |
 
 - A blip under 60 s changes nothing, with the lid open or closed.
+- On battery after the grace, coding agents' `caffeinate` would otherwise keep the Mac
+  awake indefinitely. The guard reads the battery `displaysleep` and `sleep` timers and
+  the time since the last keyboard or trackpad input (`HIDIdleTime`). Past the display
+  timer it runs `pmset displaysleepnow`, and past the sleep timer `pmset sleepnow`. In
+  both cases it ignores assertions from `caffeinate` and powerd's *Prevent sleep while
+  display is on*. Any other app's assertion still keeps the Mac awake: audio playback,
+  video, Xcode tests. Those are listed under `batterySleepBlockedBy` in `status.json`.
+  After a wake with no input it waits one full sleep timer before sleeping again.
 - It is the only thing that writes `SleepDisabled`, through `sudo -n /usr/bin/pmset -a
   disablesleep 1|0`. That passwordless rule is `/etc/sudoers.d/amphetamine_PowerProtect`
   (installed by Amphetamine's Power Protect); the installer warns when it is missing.
