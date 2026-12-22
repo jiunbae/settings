@@ -102,7 +102,7 @@ clipboard-paste-protection = false
 # Was `false` (carried over from iTerm2's "Option Key Sends = Normal"),
 # which leaves Option as a macOS compose key: Option+i produces the
 # circumflex dead key (ˆ) and Option+e the acute (´), so TUI bindings
-# like muxa watch's Alt-I (inspector) and Alt-E (event inbox) never
+# like tend watch's Alt-I (inspector) and Alt-E (event inbox) never
 # reach the app. Ghostty only defaults this on for the U.S. Standard and
 # U.S. International layouts, so a Korean layout lands on `false`.
 #

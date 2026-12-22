@@ -3,6 +3,10 @@
 
 set -euo pipefail
 
+# These outrank HOME in the scripts under test. Inherited from an agent shell,
+# they would send the tests' writes to the live account instead of TEST_ROOT.
+unset CLAUDE_CONFIG_DIR CODEX_HOME
+
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 TEST_ROOT=$(mktemp -d)
@@ -86,7 +90,7 @@ assert sorted(data["plugins"]) == [
     "linear@openai-curated",
     "notion@openai-curated",
 ]
-assert sorted(data["mcp_servers"]) == ["muxa", "openaiDeveloperDocs"]
+assert sorted(data["mcp_servers"]) == ["openaiDeveloperDocs", "tend"]
 PY
 }
 

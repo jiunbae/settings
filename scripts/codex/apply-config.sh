@@ -150,10 +150,10 @@ mv "$tmp" "$TARGET"
 trap - EXIT
 rm -f "$top_tmp" "$tail_tmp"
 
-if command -v muxa >/dev/null 2>&1; then
-  info "muxa found: $(command -v muxa)"
+if command -v tend >/dev/null 2>&1; then
+  info "tend found: $(command -v tend)"
 else
-  warn "muxa not found; Codex muxa hooks will need it in PATH"
+  warn "tend not found; Codex tend hooks and MCP server will need it in PATH"
 fi
 
 if command -v omp >/dev/null 2>&1; then

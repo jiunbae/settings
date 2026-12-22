@@ -58,7 +58,7 @@ param(
   # 작업 스케줄러가 세션 0에서 호출하는 내부 진입점. 직접 쓰지 마세요
   [switch]$Ensure,
 
-  # -Ensure 가 빈 서버를 띄울 때 muxa 스냅샷 복원을 건너뜀
+  # -Ensure 가 빈 서버를 띄울 때 tend 스냅샷 복원을 건너뜀
   [switch]$NoRestore
 )
 
@@ -79,16 +79,21 @@ function Test-RmuxSession {
   return ($LASTEXITCODE -eq 0)
 }
 
-# 빈 서버에 muxa 최신 스냅샷을 복원합니다. `muxa restore --boot` 가 서버를 띄우고,
+# 빈 서버에 tend 최신 스냅샷을 복원합니다. `tend restore --boot` 가 서버를 띄우고,
 # 스냅샷이 이 서버(같은 SID / 무결성 수준)에서 찍힌 것인지 확인하며, 세션이
-# 하나라도 있으면 아무것도 하지 않습니다. muxad 는 기본 라벨 서버만 스냅샷하므로
-# 다른 라벨에는 복원할 것이 없습니다.
+# 하나라도 있으면 아무것도 하지 않습니다. tendd 는 기본 라벨 서버만 스냅샷하므로
+# 다른 라벨에는 복원할 것이 없습니다. tend 로 바꾸기 전의 muxa 만 있으면 그것을 씁니다.
 function Invoke-BootRestore {
-  if ($Label -ne 'default') { Log "라벨 $Label 은 muxa 스냅샷 대상이 아니라 복원하지 않음"; return }
-  $muxa = (Get-Command muxa.exe -ErrorAction SilentlyContinue).Source
-  if (-not $muxa) { $muxa = Join-Path $env:USERPROFILE ".cargo\bin\muxa.exe" }
-  if (-not (Test-Path $muxa)) { Log "muxa.exe 가 없어 복원하지 않음"; return }
-  & $muxa restore --boot *>&1 | ForEach-Object { Log "  $_" }
+  if ($Label -ne 'default') { Log "라벨 $Label 은 tend 스냅샷 대상이 아니라 복원하지 않음"; return }
+  $tend = $null
+  foreach ($name in 'tend.exe', 'muxa.exe') {
+    $tend = (Get-Command $name -ErrorAction SilentlyContinue).Source
+    if ($tend) { break }
+    $candidate = Join-Path $env:USERPROFILE ".cargo\bin\$name"
+    if (Test-Path $candidate) { $tend = $candidate; break }
+  }
+  if (-not $tend) { Log "tend.exe 가 없어 복원하지 않음"; return }
+  & $tend restore --boot *>&1 | ForEach-Object { Log "  $_" }
   Log "복원 종료 (코드 $LASTEXITCODE)"
 }
 
@@ -97,8 +102,8 @@ function Invoke-BootRestore {
 # 써도 attach 를 시도해 "open terminal failed: not a terminal" 로 끝나므로,
 # has-session 으로 갈라줍니다.
 #
-# 서버가 아예 없을 때(= 부팅 직후)는 muxa 의 최신 스냅샷으로 먼저 복원합니다.
-# muxad 가 15분마다 자동 스냅샷을 남기므로, 재부팅 전 세션/창/pane 과 그 안의
+# 서버가 아예 없을 때(= 부팅 직후)는 tend 의 최신 스냅샷으로 먼저 복원합니다.
+# tendd 가 15분마다 자동 스냅샷을 남기므로, 재부팅 전 세션/창/pane 과 그 안의
 # Claude·Codex 대화가 그대로 돌아옵니다. 이미 세션이 있는 서버는 건드리지 않습니다.
 # 세션 0 이라 화면이 없으니 결과는 $env:TEMP\rmux-boot-<라벨>.log 에 남깁니다.
 if ($Ensure) {
