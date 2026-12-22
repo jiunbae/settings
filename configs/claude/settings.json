@@ -22,14 +22,14 @@
       "Read(~/.claude/.credentials.json)"
     ]
   },
-  "model": "claude-fable-5-1[1m]",
+  "model": "opus",
   "hooks": {
     "Notification": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "muxa hook claude --event notification"
+            "command": "tend hook claude --event notification"
           }
         ]
       }
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "muxa hook claude --event post_tool_use"
+            "command": "tend hook claude --event post_tool_use"
           }
         ]
       }
@@ -49,7 +49,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "muxa hook claude --event pre_tool_use"
+            "command": "tend hook claude --event pre_tool_use"
           }
         ]
       }
@@ -59,7 +59,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "muxa hook claude --event session_end"
+            "command": "tend hook claude --event session_end"
           }
         ]
       }
@@ -69,7 +69,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "muxa hook claude --event session_start"
+            "command": "tend hook claude --event session_start"
           }
         ]
       },
@@ -96,7 +96,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "muxa hook claude --event stop"
+            "command": "tend hook claude --event stop"
           }
         ]
       }
@@ -106,7 +106,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "muxa hook claude --event stop_failure"
+            "command": "tend hook claude --event stop_failure"
           }
         ]
       }
@@ -134,7 +134,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "muxa hook claude --event user_prompt_submit"
+            "command": "tend hook claude --event user_prompt_submit"
           }
         ]
       }
@@ -163,7 +163,21 @@
     "DISABLE_BUG_COMMAND": "1",
     "DISABLE_TELEMETRY": "1",
     "DISABLE_ERROR_REPORTING": "1",
-    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1"
+    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1",
+    "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": "100000",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5-6"
   },
-  "prefersReducedMotion": true
+  "prefersReducedMotion": true,
+  "autoCompactWindow": 280000,
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "effortLevel": "medium"
+    },
+    "claude-fable-5-2": {
+      "effortLevel": "medium"
+    },
+    "claude-opus-5-6": {
+      "effortLevel": "medium"
+    }
+  }
 }

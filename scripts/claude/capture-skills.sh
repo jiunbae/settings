@@ -45,7 +45,7 @@ trap 'rm -f "$tmp"' EXIT
 
     for category_dir in "$SKILLS_DIR"/*/; do
         category=$(basename "$category_dir")
-        # Flat skills (skill-index, muxa-report) are managed on their own.
+        # Flat skills (skill-index, tend-collaboration) are managed on their own.
         [[ -f "$category_dir/SKILL.md" ]] && continue
 
         for skill_dir in "$category_dir"*/; do

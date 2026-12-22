@@ -36,7 +36,7 @@ natively on Windows, where `install.sh` cannot go — `lib/platform.sh` only det
 Linux and Darwin. `configs/.rmux.conf` is the subset of `home/dot_tmux.conf` that
 works there: mouse, copy-mode, splits, `hjkl` navigation/resize and the Korean
 two-set prefix mappings. Plugins (TPM, catppuccin), the `uname`-based `if-shell`
-blocks and the muxa popups are omitted.
+blocks and the tend popups are omitted.
 
 ### How to apply
 

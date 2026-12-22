@@ -23,7 +23,7 @@ git clone <private-agents-repo> ~/workspace/agents
 # 4. external runtimes used by the managed hooks (examples)
 #    Install and log in to Claude Code and Codex through their official installers.
 #    On macOS `./install.sh node` installs both (with nvm and Node 24).
-brew install open330/tap/muxa             # or follow muxa's platform instructions
+brew install open330/tap/tend             # or follow Tend's platform instructions
 npm install -g oh-my-prompt               # provides omp
 
 # 5. agents + statusline
@@ -36,7 +36,8 @@ omp install --cli codex
 
 # 6. private state — never in git
 #    - ~/.envs/*.env
-#    - ~/.config/muxa/config.toml
+#    - Tend's config.toml (Linux: ~/.config/tend/,
+#      macOS: ~/Library/Application Support/tend/)
 #    - the gitignored personal files created from agents/*/*.sample.{md,yaml}
 #      (restore from a secure backup or replace every {{PLACEHOLDER}})
 #    - re-login instead of copying Claude/Codex credential files
@@ -56,7 +57,7 @@ the contents and resolve the install-static placeholder warning before use.
 > These are personal settings for trusted workspaces. The managed Codex config
 > uses `approval_policy = "never"` with `sandbox_mode = "danger-full-access"`,
 > and Claude settings skip the dangerous-mode confirmation. Do not install them
-> unchanged on an untrusted repository or shared machine. The configured muxa,
+> unchanged on an untrusted repository or shared machine. The configured Tend,
 > Oh My Prompt, and prompt-logger hooks also receive agent lifecycle events or
 > prompt content; review those local tools and their storage policies first.
 
@@ -138,6 +139,6 @@ Claude Code needs nothing — `~/.claude/settings.json` *is* the repo file.
 | `agents/{static,<workspace>/static}` personal files | Profile, endpoints and service-specific context. They are gitignored; restore from a secure backup or fill the generated samples. |
 | `~/.claude.json` | MCP registrations sit next to per-project state Claude Code rewrites constantly. The `claude` module re-adds servers instead. |
 | `~/.claude/.credentials.json`, `~/.codex/auth.json` | OAuth tokens. Re-login on the new machine. |
-| `~/.config/muxa/config.toml` | Carries a dashboard auth token; restore it privately after installing muxa. |
+| Tend `config.toml` (`~/.config/tend/`; macOS `~/Library/Application Support/tend/`) | Carries a dashboard auth token; restore it privately after installing Tend. |
 | Codex `notify` | Absolute, machine-local Oh My Prompt hook path. Create it with `omp install --cli codex`; later applies preserve it. |
 | Codex project trust | Exact-path and per-machine; regenerate with the repo-installed `codex-workspace-trust-sync`. |

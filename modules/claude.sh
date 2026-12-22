@@ -54,7 +54,7 @@ readonly CLAUDE_HOOK_SCRIPTS=(english-coach.sh prompt-logger.sh stop-capture.sh)
 # MCP servers to register if missing. Kept as "name|command|args..." so the
 # whole list stays greppable.
 readonly CLAUDE_MCP_SERVERS=(
-    "muxa|muxa|mcp"
+    "tend|tend|mcp"
 )
 
 # ==============================================================================

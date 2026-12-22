@@ -71,9 +71,12 @@ cmake-build-*/
 *.itermexport
 vault-scripts/.*-push-state.json
 
-# muxa init writes timestamped backups next to the config it edits
+# tend init writes timestamped backups next to the config it edits. The muxa
+# names are leftovers from before the rename and may still sit in old checkouts.
+*.tend-backup-*
 *.muxa-backup-*
 *.muxa-popup-*
+*.muxa-migrate-*
 
 # Cloudflare Wrangler
 worker/.wrangler/
