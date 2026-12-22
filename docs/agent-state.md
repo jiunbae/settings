@@ -47,6 +47,11 @@ omp install --cli codex
 ~/.local/bin/codex-workspace-trust-sync
 ```
 
+The trust-sync helper covers directories only. Codex asks separately before it
+runs hooks whose commands are new or changed, so on a new machine, or after the
+muxa to Tend switch, open Codex once, review the `tend hook codex` commands and
+approve them. Until then Tend receives no events from Codex.
+
 The three Git clones restore versioned configuration and scripts. They cannot
 restore credentials, dashboard tokens, or the personalized `agents/static` and
 `agents/<workspace>/static` files because those are deliberately gitignored. A
