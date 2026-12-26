@@ -222,6 +222,10 @@ not used (the installer tells you how to remove it).
   app's assertion: audio playback, video, Xcode tests. Those are listed under
   `batterySleepBlockedBy` in `status.json`.
   After a wake with no input it waits one full sleep timer before sleeping again.
+- macOS acts on the lid only at the moment it closes. If the lid was closed on AC or during
+  the 60 s grace, nothing happens when `SleepDisabled` returns to 0, so the guard itself
+  puts the Mac to sleep then, whatever assertions are held, and retries every minute while
+  the lid stays closed on battery. A closed-display setup or a lid-closed override is left alone.
 - It is the only thing that writes `SleepDisabled`, through `sudo -n /usr/bin/pmset -a
   disablesleep 1|0`. Those two commands are all `/etc/sudoers.d/power-display-guard`
   allows; the installer writes it (checked with `visudo -c`, mode 0440).

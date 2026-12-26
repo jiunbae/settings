@@ -13,7 +13,11 @@ import Darwin
 //   - lid closed on AC: SleepDisabled = 1 on AC and for 60 s after switching
 //     to battery (the AC supply blips), 0 after that and whenever it exits;
 //   - the same 60 s grace for idle sleep, with assertions held only then;
-//   - a keep-awake override (override.json, written by BarShelf), up to 12 h.
+//   - a keep-awake override (override.json, written by BarShelf), up to 12 h;
+//   - lid already closed when SleepDisabled goes back to 0: macOS acts on the
+//     lid only at the moment it closes, so a lid closed on AC or during the
+//     grace would leave the Mac awake. The guard then puts it to sleep, past
+//     every assertion, as closing the lid would have done.
 //
 // On battery (after the grace, with no override) it also enforces the battery
 // timers against agents: coding agents run `caffeinate` while they work, which
@@ -29,7 +33,7 @@ import Darwin
 //   status.json    written here on change and at least every 5 s
 //   override.json  written by BarShelf (tmp + rename), deleted to cancel
 
-let guardVersion = "4"
+let guardVersion = "5"
 let graceSeconds: TimeInterval = 60
 let overrideCap: TimeInterval = 12 * 3600
 let lidClosedMinBattery = 20
@@ -176,6 +180,20 @@ struct BatteryIdlePolicy {
     }
 }
 
+/// Sleeps a Mac whose lid was closed while SleepDisabled was 1.
+struct LidClosedPolicy {
+    var lastSleepRequest: TimeInterval = -.infinity
+
+    /// lidShouldSleep: the lid is closed and macOS would sleep for it (false with
+    /// an external display in use). allowed: on battery, SleepDisabled 0 and wanted 0.
+    mutating func shouldSleep(lidShouldSleep: Bool, allowed: Bool, awakeFor: TimeInterval, now: TimeInterval) -> Bool {
+        // awakeFor lets a maintenance (dark) wake finish its work first.
+        guard lidShouldSleep, allowed, awakeFor >= sleepRetry, now - lastSleepRequest >= sleepRetry else { return false }
+        lastSleepRequest = now
+        return true
+    }
+}
+
 /// Reads `displaysleep` and `sleep` from `pmset -g` (the active profile).
 func parseTimers(_ pmset: String) -> (display: Int, sleep: Int)? {
     var display: Int?, sleep: Int?
@@ -308,10 +326,18 @@ func selfTest() {
     // Timers of 0 mean never.
     var z = BatteryIdlePolicy()
     precondition(z.decide(idle: 9999, awakeFor: 9999, now: 0, displayMinutes: 0, sleepMinutes: 0, displayAsleep: false, blockers: []) == .none)
+    // Lid closed during the grace: sleep as soon as it is allowed, retry each minute.
+    var l = LidClosedPolicy()
+    precondition(!l.shouldSleep(lidShouldSleep: true, allowed: false, awakeFor: 999, now: 0))   // AC, grace or lid override
+    precondition(!l.shouldSleep(lidShouldSleep: false, allowed: true, awakeFor: 999, now: 1))   // lid open or external display
+    precondition(l.shouldSleep(lidShouldSleep: true, allowed: true, awakeFor: 999, now: 2))
+    precondition(!l.shouldSleep(lidShouldSleep: true, allowed: true, awakeFor: 999, now: 61))
+    precondition(!l.shouldSleep(lidShouldSleep: true, allowed: true, awakeFor: 20, now: 100))   // dark wake
+    precondition(l.shouldSleep(lidShouldSleep: true, allowed: true, awakeFor: 60, now: 140))
     let t = parseTimers(" Sleep On Power Button 1\n displaysleep         1\n sleep                1 (sleep prevented by caffeinate, powerd)\n disksleep 10\n")!
     precondition(t.display == 1 && t.sleep == 1)
     precondition(parseTimers("nothing") == nil)
-    print("PASS: grace policy, override evaluation (expiry, 12 h cap, future createdAt, low-battery lid), phases, assertion window, agent detection, battery idle (display off, sleep past agent caffeinate, wake cooldown, honoured audio and own caffeinate, timers)")
+    print("PASS: grace policy, override evaluation (expiry, 12 h cap, future createdAt, low-battery lid), phases, assertion window, agent detection, battery idle (display off, sleep past agent caffeinate, wake cooldown, honoured audio and own caffeinate, timers), lid closed before sleep was allowed")
 }
 
 func writeSamples(to dir: String) {
@@ -456,6 +482,17 @@ func hidIdleSeconds() -> TimeInterval? {
     return value.doubleValue / 1_000_000_000
 }
 
+/// True when the lid is closed and macOS would sleep for it (not in closed-display mode).
+func lidShouldSleep() -> Bool {
+    let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+    guard service != 0 else { return false }
+    defer { IOObjectRelease(service) }
+    func flag(_ key: String) -> Bool {
+        IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool ?? false
+    }
+    return flag("AppleClamshellState") && flag("AppleClamshellCausesSleep")
+}
+
 func pmsetOutput(_ args: [String]) -> (status: Int32, out: String)? {
     let task = Process(), pipe = Pipe()
     task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
@@ -487,6 +524,7 @@ var lastStatus: Status?
 var lastStatusWrite: TimeInterval = -.infinity
 var lastOverrideID: String?
 var idlePolicy = BatteryIdlePolicy()
+var lidPolicy = LidClosedPolicy()
 var timers: (display: Int, sleep: Int)?
 var lastTimerRead: TimeInterval = -.infinity
 var lastTickWall = Date()
@@ -590,6 +628,12 @@ func update() {
     lastWantSleepDisabled = wantSD
 
     let others = blockers()
+    if lidPolicy.shouldSleep(lidShouldSleep: lidShouldSleep(), allowed: !ac && !wantSD && knownSleepDisabled == false,
+                             awakeFor: uptime - awakeSince, now: uptime) {
+        let past = Set(others.filter { preventsIdleSleep($0.type) }.map(\.process)).sorted().joined(separator: ", ")
+        report("Lid closed on battery: sleeping now (past \(past.isEmpty ? "nothing" : past))")
+        if let r = pmsetOutput(["sleepnow"]), r.status != 0 { report("sleepnow failed: \(r.out)") }
+    }
     let onBatteryIdle = !ac && !powerHold && !overrideActive
     if onBatteryIdle { enforceBatteryIdle(uptime: uptime, blockers: others) }
     else { idlePolicy = BatteryIdlePolicy() }
