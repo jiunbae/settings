@@ -179,31 +179,56 @@ Desktop. Re-run `./install.sh macos` after OneDrive finishes syncing.
 
 ### Power
 
+`pmset` is the single source of the sleep timers; nothing else sets them.
+
 | Power | `pmset` |
 |---|---|
-| AC | `sleep 0`: never idle-sleeps |
-| Battery | `sleep 1`, `displaysleep 1`: display off and sleep after a minute idle (skipped on Macs without a battery) |
+| AC | `sleep 0`, `displaysleep 0`: never idle-sleeps, display stays on (so the screen never locks) |
+| Battery | `sleep 5`, `displaysleep 3`: display off after 3 min, sleep after 5 min idle (skipped on Macs without a battery) |
+
+The screen saver is off (`-currentHost com.apple.screensaver idleTime 0`). It has a single
+timer for AC and battery, so on AC it would start, and lock the screen, even though `pmset`
+keeps the display on. On battery the display turns off first anyway.
 
 Needs sudo: from a terminal it prompts, otherwise it prints the `sudo pmset …` commands
 to run by hand. `powermode` (High Power) is left alone, so a machine that uses it keeps it.
 
 #### PowerDisplayGuard
 
-`pmset sleep` does not cover the lid, and the AC supply on these laptops can drop for a
-second at a time. A small LaunchAgent, built from
-`configs/macos/power-display-guard/main.swift` on laptops (needs `swiftc`), owns the rest:
+Three things are out of `pmset`'s reach:
+- keeping the Mac awake with the lid closed on AC, with or without an external display;
+- riding out the AC supply, which on these laptops drops for a second at a time;
+- sleeping on battery while coding agents hold `caffeinate`.
+
+A small LaunchAgent, built from `configs/macos/power-display-guard/main.swift` on laptops
+(needs `swiftc`), does only those three. It is the only keep-awake owner; Amphetamine is
+not used (the installer tells you how to remove it).
 
 | State | Display / idle sleep | Lid closed (`SleepDisabled`) |
 |---|---|---|
-| On AC | held awake | stays awake (`1`) |
-| Battery, first 60 s after AC | held awake | stays awake (`1`) |
-| Battery after 60 s | normal battery timers | sleeps (`0`) |
+| On AC | `pmset -c` (the guard holds nothing) | stays awake (`1`) |
+| Battery, first 60 s after AC | held awake by the guard | stays awake (`1`) |
+| Battery after 60 s | `pmset -b` timers, enforced past agents' `caffeinate` | sleeps (`0`) |
 | Keep-awake override | held awake until it ends (12 h cap) | awake only if the override asks and battery > 20 % |
 
 - A blip under 60 s changes nothing, with the lid open or closed.
+- On battery after the grace, coding agents' `caffeinate` would otherwise keep the Mac
+  awake indefinitely. The guard reads the battery `displaysleep` and `sleep` timers and
+  the time since the last keyboard or trackpad input (`HIDIdleTime`). Past the display
+  timer it runs `pmset displaysleepnow`, and past the sleep timer `pmset sleepnow`. In
+  both cases it ignores powerd's *Prevent sleep while display is on* and any `caffeinate`
+  started by an agent, meaning `claude`, `codex*` or `aas` is among its ancestors. A
+  `caffeinate` you started yourself still keeps the Mac awake, and so does any other
+  app's assertion: audio playback, video, Xcode tests. Those are listed under
+  `batterySleepBlockedBy` in `status.json`.
+  After a wake with no input it waits one full sleep timer before sleeping again.
+- macOS acts on the lid only at the moment it closes. If the lid was closed on AC or during
+  the 60 s grace, nothing happens when `SleepDisabled` returns to 0, so the guard itself
+  puts the Mac to sleep then, whatever assertions are held, and retries every minute while
+  the lid stays closed on battery. A closed-display setup or a lid-closed override is left alone.
 - It is the only thing that writes `SleepDisabled`, through `sudo -n /usr/bin/pmset -a
-  disablesleep 1|0`. That passwordless rule is `/etc/sudoers.d/amphetamine_PowerProtect`
-  (installed by Amphetamine's Power Protect); the installer warns when it is missing.
+  disablesleep 1|0`. Those two commands are all `/etc/sudoers.d/power-display-guard`
+  allows; the installer writes it (checked with `visudo -c`, mode 0440).
 - It re-checks `SleepDisabled` every 2 s for 90 s after a power change and every 30 s
   otherwise, and puts it back if something else changed it. On SIGTERM (logout,
   `launchctl bootout`) it sets `SleepDisabled 0` before exiting, so the flag never stays
@@ -213,9 +238,6 @@ second at a time. A small LaunchAgent, built from
   rewritten at least every 5 s) and `override.json` (a keep-awake request written by
   BarShelf's Keep Awake widget, deleted to cancel). `power-display-guard --self-test`
   checks the policy.
-- Amphetamine, if still installed, must have *Allow system sleep when display is closed*
-  on, both globally and in its triggers, so it does not fight over `SleepDisabled`.
-  Amphetamine is otherwise redundant with the guard.
 
 ### Default shell
 
