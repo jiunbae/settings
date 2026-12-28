@@ -44,6 +44,11 @@ make_home() {
   printf '%s\n' '# scope: nonsense' 'export BOGUS=1' > "$home/.envs/bogus.env"
   printf '%s\n' '# scope: work' 'export DRAFT=1' > "$home/.envs/_draft.env"
   printf '%s\n' '# scope: mixed' '# spans: personal, work' 'export BOTH_TOKEN=m' > "$home/.envs/both.env"
+  # Sorted into a folder per scope. `work` is also at the top level.
+  mkdir -p "$home/.envs/work" "$home/.envs/archive"
+  printf '%s\n' '# scope: work' 'export SORTED_TOKEN=n' > "$home/.envs/work/sorted.env"
+  printf '%s\n' '# scope: work' 'export SHADOWED_TOKEN=x' > "$home/.envs/work/work.env"
+  printf '%s\n' '# scope: work' 'export DRAFT=1' > "$home/.envs/archive/_old.env"
 
   # Real keys: the display fingerprints them, and a fake string is not a key.
   ssh-keygen -q -t ed25519 -N '' -C 'device@fixture' -f "$home/.ssh/id_ed25519"  # no marker -> personal
@@ -228,6 +233,17 @@ contains "and is reported with the valid names" "unknown platform 'nonsense'" "$
 # something in the ones before it.
 contains "a dash stands in for an empty column" "file:tracked-dash.conf" "$TABLE"
 lacks    "no phantom public field"       "~/.envs/personal.env  (+public)" "$TABLE"
+
+# Files sorted into ~/.envs/<scope>/ keep the name they had at the top level.
+contains "a sorted file is collected"      "env:sorted" "$TABLE"
+lacks    "its folder is not in the name"   "env:work/sorted" "$TABLE"
+lacks    "the top-level copy wins"         "SHADOWED_TOKEN" "$TABLE"
+lacks    "an archived draft stays home"    "env:_old" "$TABLE"
+KITBAG="$(HOME="$HOME_A" bash "$REPO_ROOT/scripts/kitbag-config.sh" 2>/dev/null)"
+contains "kitbag tracks it by path"        'path = "~/.envs/work/sorted.env"' "$KITBAG"
+contains "and by the same item name"       'name = "env:sorted"' "$KITBAG"
+lacks    "kitbag is not told twice"        "~/.envs/work/work.env" "$KITBAG"
+lacks    "nor about the draft"             "_old" "$KITBAG"
 
 OUT="$(run_push "$HOME_A" --push)"
 ITEMS="$HOME_A/.bwstate/items.json"

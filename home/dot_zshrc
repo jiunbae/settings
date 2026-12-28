@@ -190,9 +190,13 @@ export PATH=$HOME/bin:$HOME/.local/bin:$HOME/.scripts:$PATH
 # Scoped environment file loader.
 # Do not source every ~/.envs/*.env at shell startup; most of those files hold
 # secrets that would be inherited by every child process.
+# Takes a service name. Files may be sorted into ~/.envs/<scope>/ or sit flat.
 _source_env_file() {
-  local env_file="$1"
-  [[ -f "$env_file" ]] && source "$env_file"
+  local dir
+  for dir in personal shared work local ""; do
+    [[ -f "$HOME/.envs/$dir/$1.env" ]] && { source "$HOME/.envs/$dir/$1.env"; return; }
+  done
+  return 1
 }
 
 ################################
@@ -343,10 +347,10 @@ export LANG=en_US.UTF-8
 # Modern CLI Tools (using $+commands for faster lookup)
 ## eza (ls replacement)
 if (( $+commands[eza] )); then
-  alias ls='eza --icons'
-  alias ll='eza -la --icons --git'
-  alias la='eza -a --icons'
-  alias lt='eza -T --icons'
+  alias ls='eza --icons=auto'
+  alias ll='eza -la --icons=auto --git'
+  alias la='eza -a --icons=auto'
+  alias lt='eza -T --icons=auto'
 fi
 
 ## fd (find replacement)
@@ -450,7 +454,7 @@ export BUN_INSTALL="$HOME/.bun"
 #   HISHTORY_SERVER="https://hishtory.example.com"
 #   HISHTORY_SECRET="your-secret-key"
 # Without these, hishtory runs in local-only mode
-_source_env_file "$HOME/.envs/hishtory.env"
+_source_env_file hishtory
 if [[ -f "$HOME/.hishtory/hishtory" ]] || (( $+commands[hishtory] )); then
   [[ -f "$HOME/.hishtory/hishtory" ]] && export PATH="$HOME/.hishtory:$PATH"
   # Auto-init with secret if configured but not yet initialized
@@ -509,7 +513,7 @@ fi
 
 # Kimi K3 (Kimi Code subscription) — https://www.kimi.com/code/docs/en/third-party-tools/claude-code.html
 claude_with_kimi_env() {
-    [[ -f "$HOME/.envs/kimi.env" ]] && source "$HOME/.envs/kimi.env"
+    _source_env_file kimi
     if [[ -z "${KIMI_K3_TOKEN}" ]]; then
         echo "KIMI_K3_TOKEN is not set (expected in ~/.envs/kimi.env)." >&2
         echo "Create a key at https://www.kimi.com/code (Kimi Code Console)." >&2
@@ -540,7 +544,7 @@ alias cck='claude_with_kimi_env'
 
 # GLM (Anthropic-compatible internal proxy)
 claude_with_glm_env() {
-    [[ -f "$HOME/.envs/glm.env" ]] && source "$HOME/.envs/glm.env"
+    _source_env_file glm
     if [[ -z "${GLM_AUTH_TOKEN}" || -z "${GLM_BASE_URL}" ]]; then
         echo "GLM_AUTH_TOKEN and GLM_BASE_URL must be set in ~/.envs/glm.env." >&2
         return 1
