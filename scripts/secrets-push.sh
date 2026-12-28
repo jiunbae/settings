@@ -17,6 +17,7 @@
 #
 # Sources:
 #   ~/.envs/*.env            -> env:<name>          (skips _-prefixed drafts)
+#   ~/.envs/<scope>/*.env    -> env:<name>          (same names, same rules)
 #   ~/.ssh/id_*              -> ssh:<name>          (+ "public" field from <name>.pub)
 #   ~/.ssh/config.d/*.conf   -> ssh:config-<name>   (skips files the repo tracks)
 #   ~/.ssh/authorized_keys   -> ssh:authorized_keys  (restores by merging, below)
@@ -191,12 +192,16 @@ SEP=$'\x1f'
 collect() {
     local f base scope owner
 
-    # ~/.envs/*.env
-    for f in "$HOME"/.envs/*.env; do
+    # ~/.envs/*.env, and files sorted into ~/.envs/<scope>/. The item name and
+    # the restore path stay flat, so machines that never sorted theirs see no
+    # change.
+    for f in "$HOME"/.envs/*.env "$HOME"/.envs/*/*.env; do
         [[ -f "$f" ]] || continue
         base="$(basename "$f" .env)"
         # A leading underscore is how dead drafts are parked in that directory.
         case "$base" in _*) continue ;; esac
+        # Already taken from the top level.
+        [[ "$f" != "$HOME/.envs/$base.env" && -e "$HOME/.envs/$base.env" ]] && continue
         scope="$(_scope_gate "$f" "env:$base")" || continue
         owner="$(_owner_of "$f")"
         printf "%s${SEP}%s${SEP}%s${SEP}%s${SEP}%s${SEP}%s${SEP}%s${SEP}%s\n" \

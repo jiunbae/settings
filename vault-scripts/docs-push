@@ -9,7 +9,9 @@
 set -euo pipefail
 
 # Load config from env file, with defaults
-[ -f ~/.envs/docs-publish.env ] && source ~/.envs/docs-publish.env
+for env_file in ~/.envs/personal/docs-publish.env ~/.envs/docs-publish.env; do
+    if [ -f "$env_file" ]; then source "$env_file"; break; fi
+done
 DOCS_HOST="${DOCS_HOST:-}"
 DOCS_USER="${DOCS_USER:-}"
 if [ -z "$DOCS_HOST" ] || [ -z "$DOCS_USER" ]; then

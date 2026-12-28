@@ -55,7 +55,7 @@ WRITE=false
 # never travels - neither says anything about what this machine is entitled to.
 scopes_on_disk() {
     {
-        grep -h -m1 '^# scope:' "$HOME"/.envs/*.env "$HOME"/.ssh/config.d/*.conf 2>/dev/null
+        grep -h -m1 '^# scope:' "$HOME"/.envs/*.env "$HOME"/.envs/*/*.env "$HOME"/.ssh/config.d/*.conf 2>/dev/null
         # The extra-paths file names a scope in its second column.
         #
         # An `if` rather than `[[ ... ]] &&`: this is the last command in the
@@ -145,6 +145,21 @@ EOF
     fi
 
     local f base
+
+    # Files sorted into ~/.envs/<scope>/. These are the exception to the rule
+    # above: a pattern over subdirectories names an item after its folder
+    # (env:work/linear), so moving a file would rename it in the store and
+    # orphan the copy every other machine holds. Naming each one keeps it
+    # env:<service> wherever it sits. A new file means running this again.
+    for f in "$HOME"/.envs/*/*.env; do
+        [[ -f "$f" ]] || continue
+        base="$(basename "$f" .env)"
+        case "$base" in _*) continue ;; esac
+        # The pattern above already takes a file that is also at the top level.
+        [[ -e "$HOME/.envs/$base.env" ]] && continue
+        printf '\n[[track]]\npath = "~/%s"\nname = "env:%s"\n' "${f#"$HOME"/}" "$base"
+    done
+
     for f in "$HOME"/.ssh/id_*; do
         [[ -f "$f" ]] || continue
         case "$f" in *.pub|*.scope) continue ;; esac

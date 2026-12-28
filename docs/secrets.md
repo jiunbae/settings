@@ -194,6 +194,18 @@ It ends with the items sitting in the vault that this machine no longer sends â€
 a file that turned `local`, was deleted, or lost its marker â€” each with the
 command to remove it.
 
+## Sorting ~/.envs into folders
+
+Files may sit flat in `~/.envs/` or in one folder per scope
+(`~/.envs/work/linear.env`). The item is `env:linear` either way, so sorting a
+machine's files renames nothing in the vault. The folder is only for reading;
+the `# scope:` marker still decides. When the same name exists in both places
+the top-level file is the one used.
+
+`kitbag-config.sh` lists sorted files one by one, because a pattern over
+subdirectories would name them after the folder. Run
+`scripts/kitbag-config.sh --write` again after adding a file to one.
+
 ## Tracking a path that is not where this script guessed
 
 `~/.envs/*.env`, `~/.ssh/id_*`, `~/.ssh/config.d/*.conf` and

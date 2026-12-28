@@ -103,7 +103,7 @@ setup_hishtory_env() {
 
     # Copy env template if not exists
     if [[ -f "$source_config/hishtory.env.example" ]]; then
-        if [[ ! -f "$HOME/.envs/hishtory.env" ]]; then
+        if [[ ! -f "$HOME/.envs/hishtory.env" && ! -f "$HOME/.envs/personal/hishtory.env" ]]; then
             mkdir -p "$HOME/.envs"
             cp "$source_config/hishtory.env.example" "$HOME/.envs/hishtory.env"
             log_info "Created ~/.envs/hishtory.env - configure HISHTORY_SERVER and HISHTORY_SECRET for sync"
@@ -124,7 +124,10 @@ init_hishtory() {
     fi
 
     # Load env file if exists
-    [[ -f "$HOME/.envs/hishtory.env" ]] && source "$HOME/.envs/hishtory.env"
+    local env_file
+    for env_file in "$HOME/.envs/personal/hishtory.env" "$HOME/.envs/hishtory.env"; do
+        [[ -f "$env_file" ]] && { source "$env_file"; break; }
+    done
 
     local hishtory_bin
     if [[ -f "$HISHTORY_CONFIG_DIR/hishtory" ]]; then
